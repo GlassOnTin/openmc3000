@@ -2,3 +2,5 @@
 **/node_modules
 **/dist
 *.pcapng
+**/__pycache__
+*.pyc

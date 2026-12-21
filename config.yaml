@@ -1,5 +1,5 @@
 name: openMC3000 MQTT bridge
-version: "0.1.0"
+version: "0.2.0"
 slug: openmc3000
 description: USB HID bridge for the SkyRC MC3000 with MQTT discovery and optional control
 url: https://github.com/GlassOnTin/openmc3000
@@ -8,11 +8,13 @@ arch:
   - amd64
 startup: application
 boot: auto
+host_dbus: true
 options:
   mqtt_url: null
   discovery_prefix: homeassistant
   hidraw_path: null
   enable_control: true
+  ble_address: ""
 schema:
   mqtt_url: str
   mqtt_username: str?
@@ -20,3 +22,4 @@ schema:
   discovery_prefix: str
   hidraw_path: device(subsystem=hidraw)
   enable_control: bool
+  ble_address: str?
