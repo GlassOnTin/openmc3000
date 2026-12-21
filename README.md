@@ -64,6 +64,10 @@ each front-end is a thin consumer:
 **Web app:** just open <https://glassontin.github.io/openmc3000/> in desktop Chrome or Edge
 (WebHID is Chromium-desktop only). To hack on it: `cd web && npm install && npm run dev`.
 
+**Home Assistant OS:** Add this repository in the app/add-on store to run the USB/MQTT
+[`bridge/`](bridge/) as an add-on. See [`DOCS.md`](DOCS.md) for setup and safety notes
+(`enable_control` defaults to `true`; set it to `false` for telemetry only).
+
 **CLI:** Node 22+ (for `--experimental-strip-types`), no dependencies. On Linux, `/dev/hidraw*`
 is root-only by default, so add a udev rule:
 
