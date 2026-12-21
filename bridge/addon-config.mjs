@@ -20,11 +20,6 @@ export function bridgeEnvironment(options) {
     throw new Error("discovery_prefix must be a non-empty MQTT topic prefix without wildcards");
   }
   if (typeof options.enable_control !== "boolean") throw new Error("enable_control must be a boolean");
-  if (options.ble_address !== undefined &&
-      (typeof options.ble_address !== "string" ||
-       (options.ble_address !== "" && !/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(options.ble_address)))) {
-    throw new Error("ble_address must be empty or a Bluetooth MAC address");
-  }
   for (const key of ["mqtt_username", "mqtt_password"]) {
     if (options[key] !== undefined && typeof options[key] !== "string") {
       throw new Error(`${key} must be a string`);
@@ -37,6 +32,5 @@ export function bridgeEnvironment(options) {
     DISCOVERY_PREFIX: options.discovery_prefix,
     HIDRAW_PATH: options.hidraw_path,
     READ_ONLY: options.enable_control ? "0" : "1",
-    BLE_ADDRESS: options.ble_address ?? "",
   };
 }

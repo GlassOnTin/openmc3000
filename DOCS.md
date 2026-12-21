@@ -22,27 +22,6 @@ retained command as an ordinary live message. Disabling control stops command
 subscriptions and removes retained control discovery under the configured prefix;
 it does not stop a charge already in progress.
 
-Optional per-slot BLE switches require `ble_address`, the MC3000's Bluetooth
-MAC address. Leave it empty to keep USB-only control. The address must identify
-the **same physical charger** as the selected USB node; the bridge cannot
-verify that association. A wrong address can control another charger. USB is
-still used for telemetry and program changes. The add-on needs access to the
-host system D-Bus and a working local Bluetooth adapter; remote Bluetooth
-proxies are not supported. BLE must be available to the add-on, not already
-exclusively connected to another application.
-Host D-Bus access is granted to the add-on even when the address is empty.
-
-The four BLE switches start/stop only their respective slots. They do not set or
-validate a battery program. Before starting, verify the correct cell and all
-program and protection settings on the charger. An acknowledged command may
-still fail or time out; inspect the device and slot status rather than assuming
-it worked. A STOP interrupts an in-flight BLE START and cancels queued BLE
-starts, but reconnecting and delivering STOP can take time. If in doubt, stop
-at the physical charger. BLE and USB exchanges are serialized.
-Switch availability follows USB polling, not the BLE connection; a BLE failure
-is reported in the add-on log. If USB or the add-on is unavailable, use the
-charger's own controls to stop.
-
 ## Install and configure
 
 1. Connect the powered MC3000 directly by USB to the HAOS machine. It needs its
@@ -50,8 +29,7 @@ charger's own controls to stop.
 2. In **Settings → Apps → App store** (called **Add-ons** on older releases),
    open the menu, choose **Repositories**, add
    `https://github.com/GlassOnTin/openmc3000`, then install **openMC3000 MQTT
-   bridge**. The repository must contain this add-on on its default branch first;
-   unmerged worktree changes are not visible to HAOS.
+   bridge**. The add-on must be on the repository's default branch first.
 3. Install/configure an MQTT broker, e.g. Mosquitto, and configure Home
    Assistant's MQTT integration to use it with discovery enabled. The broker
    must allow this add-on to publish discovery and state and, if control is
@@ -66,10 +44,6 @@ charger's own controls to stop.
    another discovery prefix. Review the safety warning above: control is enabled
    by default. Save and start the add-on, then check its log and Home Assistant's
    MQTT device list.
-6. To enable per-slot BLE control, find the charger's Bluetooth MAC in Home
-   Assistant's Bluetooth device information, enter it as `ble_address`, and
-   restart the add-on. Verify that it belongs to the USB-connected charger.
-   The all-slot USB switch remains available independently.
 
 The bridge is not a broker and does not use Supervisor's MQTT service
 credentials automatically. Set the credentials explicitly. MQTT discovery,

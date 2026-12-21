@@ -23,18 +23,12 @@ import {
 import { checkReply } from "../src/protocol/frame.ts";
 import { HidrawTransport } from "../src/transport/hidraw.ts";
 import { request, type Transport } from "../src/transport/transport.ts";
-import { execFile } from "node:child_process";
-import type { ChildProcess } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import { CHARGE_MAX_MA, METRICS, discoveryConfig, numberConfig, stateJson, switchConfig, slotSwitchConfig } from "./payload.ts";
+import { CHARGE_MAX_MA, METRICS, discoveryConfig, numberConfig, stateJson, switchConfig } from "./payload.ts";
 
 const MQTT_URL = process.env.MQTT_URL;
 const POLL_MS = Number(process.env.POLL_MS ?? 2000);
 const PREFIX = process.env.DISCOVERY_PREFIX ?? "homeassistant";
 const readOnly = process.env.READ_ONLY === "1";
-const bleAddress = process.env.BLE_ADDRESS ?? "";
-if (bleAddress && !/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(bleAddress)) throw new Error("Invalid BLE_ADDRESS");
-const bleScript = fileURLToPath(new URL("./ble_command.py", import.meta.url));
 const dry = !MQTT_URL;
 
 async function main() {
@@ -50,9 +44,6 @@ async function main() {
 
   let running: boolean | undefined; // undefined until every slot was read successfully
   let runGeneration = 0;
-  let bleStopGeneration = 0;
-  let bleStartProcess: ChildProcess | undefined;
-  let bleProcess: ChildProcess | undefined;
   let shuttingDown = false;
   let commands = Promise.resolve();
   const sys = parseSystem(await withLock(() => request(t, readSystem())));
@@ -101,9 +92,6 @@ async function main() {
     for (let s = 1; s <= 4; s++)
       publish(`${PREFIX}/number/${id}/s${s}_charge_current/config`, "", true);
   }
-  for (let s = 1; s <= 4; s++)
-    publish(`${PREFIX}/switch/${id}/s${s}_run/config`,
-      !readOnly && bleAddress ? JSON.stringify(slotSwitchConfig(s, id, base, availTopic, device)) : "", true);
 
   // publish current charge-current setpoints (read the slot programs once)
   const publishSetpoint = async (slot: number) => {
@@ -117,7 +105,7 @@ async function main() {
   }
   // --- command handling -----------------------------------------------------
   if (!readOnly) {
-    const handle = async (topic: string, payload: string, commandGeneration: number) => {
+    const handle = async (topic: string, payload: string) => {
       try {
         if (shuttingDown) return;
         if (topic === `${base}/cmd/run`) {
@@ -125,37 +113,24 @@ async function main() {
           if (value !== "ON" && value !== "OFF") return console.error(`bad run command: ${payload}`);
           const on = value === "ON";
           if (on && running === undefined) return console.error("START rejected: charger state is unknown");
+          const needsStopFirst = on && !running;
           runGeneration++;
           // START is ignored while a slot is latched (seen right after a program
           // write) — a STOP first clears it. Only when nothing is already running,
           // so we never interrupt a charge in progress.
-          if (on && !running) { await withLock(() => t.send(stop())); await new Promise((r) => setTimeout(r, 250)); }
-          await withLock(() => t.send(on ? start() : stop()));   // global; no reply
+          const sent = await withLock(async () => {
+            if (shuttingDown) return false;
+            if (needsStopFirst) {
+              await t.send(stop());
+              await new Promise((r) => setTimeout(r, 250));
+              if (shuttingDown) return false;
+            }
+            await t.send(on ? start() : stop());   // global; no reply
+            return true;
+          });
+          if (!sent) return;
           running = on ? true : undefined;
           console.log(`command: ${on ? "START" : "STOP"} (all)`);
-        } else if (bleAddress && /^mc3000\/[^/]+\/cmd\/slot[1-4]\/run$/.test(topic)) {
-          const m = topic.match(new RegExp(`^${base}/cmd/slot([1-4])/run$`));
-          if (!m) return;
-          const value = payload.trim().toUpperCase();
-          if (value !== "ON" && value !== "OFF") return console.error(`bad slot run command: ${payload}`);
-          const slot = Number(m[1]);
-          if (value === "ON" && commandGeneration !== bleStopGeneration) return console.error("START cancelled by STOP");
-          if (value === "ON" && running === undefined) return console.error("START rejected: USB charger state is unknown");
-          runGeneration++;
-          await withLock(() => new Promise<void>((resolve, reject) => {
-            if (shuttingDown) return reject(new Error("Bridge is shutting down"));
-            if (value === "ON" && commandGeneration !== bleStopGeneration) return reject(new Error("START cancelled by STOP"));
-            const child = execFile(process.env.BLE_PYTHON || "python3", [bleScript, bleAddress, String(slot), value],
-              { timeout: 35000 }, (error, _stdout, stderr) => {
-                if (bleStartProcess === child) bleStartProcess = undefined;
-                if (bleProcess === child) bleProcess = undefined;
-                if (error) reject(new Error(`BLE command failed; outcome may be unknown: ${stderr || error.message}`));
-                else resolve();
-              });
-            bleProcess = child;
-            if (value === "ON") bleStartProcess = child;
-          }));
-          console.log(`command: slot ${slot} ${value} confirmed over BLE`);
         } else {
           const m = topic.match(new RegExp(`^${base}/cmd/slot([1-4])/charge_current$`));
           if (!m) return;
@@ -176,19 +151,13 @@ async function main() {
     };
     subscribeCommands = () => subscribe(`${base}/cmd/#`, (topic, payload) => {
       if (shuttingDown) return;
-      if (bleAddress && /^mc3000\/[^/]+\/cmd\/slot[1-4]\/run$/.test(topic) && payload.trim().toUpperCase() === "OFF") {
-        bleStopGeneration++;
-        bleStartProcess?.kill();
-      }
-      const generation = bleStopGeneration;
-      commands = commands.then(() => handle(topic, payload, generation));
+      commands = commands.then(() => handle(topic, payload));
     });
   }
 
   // --- poll loop ------------------------------------------------------------
   const poll = async () => {
     const generation = runGeneration;
-    running = undefined;
     let anyRunning = false;
     let complete = true;
     for (let s = 0; s < 4; s++) {
@@ -202,16 +171,15 @@ async function main() {
         const l = parseLive(reply);
         if ([1, 2, 3].includes(l.statusRaw)) anyRunning = true;
         publish(`${base}/slot${s + 1}`, JSON.stringify(stateJson(l)));
-        if (!readOnly && bleAddress && (l.statusRaw <= 4 || l.statusRaw >= 0x80))
-          publish(`${base}/slot${s + 1}/run`, [1, 2, 3].includes(l.statusRaw) ? "ON" : "OFF");
       } catch (e) {
         complete = false;
         console.error(`slot ${s + 1} read failed:`, (e as Error).message);
       }
     }
-    running = complete && generation === runGeneration ? anyRunning : undefined;
+    if (!complete) running = undefined;
+    else if (generation === runGeneration) running = anyRunning;
     publish(availTopic, complete ? "online" : "offline", true);
-    if (running !== undefined) publish(`${base}/run`, anyRunning ? "ON" : "OFF");
+    if (complete && generation === runGeneration) publish(`${base}/run`, anyRunning ? "ON" : "OFF");
   };
   await poll();
   subscribeCommands();
@@ -226,7 +194,6 @@ async function main() {
     if (shuttingDown) return;
     shuttingDown = true;
     clearInterval(timer);
-    bleProcess?.kill();
     await commands;
     publish(availTopic, "offline", true);
     await close();
