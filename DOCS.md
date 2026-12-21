@@ -22,6 +22,29 @@ retained command as an ordinary live message. Disabling control stops command
 subscriptions and removes retained control discovery under the configured prefix;
 it does not stop a charge already in progress.
 
+Optional per-slot BLE switches require `ble_address`, the MC3000's Bluetooth
+MAC address. Leave it empty to keep USB-only control. The bridge verifies the
+BLE charger's serial number against the USB serial before sending any control
+command (from the BLE manufacturer advertisement payload, falling back to `0x57`
+if the advertisement does not include it) and aborts on mismatch. USB is still
+used for telemetry and program changes. The add-on uses `host_dbus: true` and a
+local Bluetooth adapter; remote Bluetooth proxies are not supported. Verified on
+HAOS 2026.12.2 (`generic-x86-64`) with `host_network: false` and default
+AppArmor (no extra capabilities required). Host D-Bus access is granted to the
+add-on even when `ble_address` is empty.
+
+The four BLE switches start/stop only their respective slots. They do not set or
+validate a battery program. Before starting, verify the correct cell and all
+program and protection settings on the charger. An acknowledged command may
+still fail or time out; inspect the device and slot status rather than assuming
+it worked. Either a per-slot BLE `OFF` or the global Charging `OFF` interrupts
+an in-flight BLE `START` (sending `SIGTERM` for a clean GATT disconnect) and
+cancels queued BLE starts. After any BLE command, the MC3000 suppresses USB HID
+responses briefly (~4.8 s measured on firmware 1.25; ~7 s reported on 1.27), so
+the bridge pauses USB polling for `BLE_COOLDOWN_MS` (default 8000 ms) without
+marking entities unavailable. If USB or the add-on is unavailable, use the
+charger's own controls to stop.
+
 ## Install and configure
 
 1. Connect the powered MC3000 directly by USB to the HAOS machine. It needs its
@@ -44,6 +67,10 @@ it does not stop a charge already in progress.
    another discovery prefix. Review the safety warning above: control is enabled
    by default. Save and start the add-on, then check its log and Home Assistant's
    MQTT device list.
+6. To enable per-slot BLE control, find the charger's Bluetooth MAC (advertised
+   as `Charger` with service UUID `0000ffe0-...`), enter it as `ble_address`,
+   and restart the add-on. The all-slot USB switch remains available
+   independently.
 
 The bridge is not a broker and does not use Supervisor's MQTT service
 credentials automatically. Set the credentials explicitly. MQTT discovery,
