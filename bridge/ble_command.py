@@ -7,7 +7,9 @@ import sys
 
 CHARACTERISTIC = "0000ffe1-0000-1000-8000-00805f9b34fb"
 SCAN_TIMEOUT_S = 10.0
-CONNECT_TIMEOUT_S = 15.0
+POST_SCAN_SETTLE_S = 0.3
+CONNECT_TIMEOUT_S = 10.0
+CONNECT_ATTEMPTS = 3
 REQUEST_TIMEOUT_S = 8.0
 
 
@@ -62,6 +64,25 @@ async def find_device(scanner_cls, address, timeout=SCAN_TIMEOUT_S, adapter=None
     return result["match"]
 
 
+async def connect_client(client_cls, device, timeout=CONNECT_TIMEOUT_S, attempts=CONNECT_ATTEMPTS):
+    """Retry transient BlueZ connect failures before any GATT command is sent."""
+    try:
+        from bleak.exc import BleakError
+        transient = (TimeoutError, OSError, BleakError)
+    except ImportError:
+        transient = (TimeoutError, OSError)
+    for attempt in range(1, attempts + 1):
+        client = client_cls(device, timeout=timeout)
+        try:
+            await client.connect()
+            return client
+        except transient as exc:
+            if attempt == attempts:
+                raise
+            print(f"BLE connect attempt {attempt}/{attempts} failed ({exc}); retrying", file=sys.stderr)
+            await asyncio.sleep(0.5 * attempt)
+
+
 async def execute(address, slot, on, expected_serial=None, adapter=None):
     from bleak import BleakClient, BleakScanner
 
@@ -73,8 +94,11 @@ async def execute(address, slot, on, expected_serial=None, adapter=None):
             f"BLE serial mismatch: advert reports {advert_serial}, expected {expected_serial}"
         )
 
+    # Give BlueZ a moment after StopDiscovery before issuing Connect().
+    await asyncio.sleep(POST_SCAN_SETTLE_S)
     notifications = asyncio.Queue()
-    async with BleakClient(device, timeout=CONNECT_TIMEOUT_S) as client:
+    client = await connect_client(BleakClient, device, CONNECT_TIMEOUT_S, CONNECT_ATTEMPTS)
+    try:
         await client.start_notify(CHARACTERISTIC, lambda _, data: notifications.put_nowait(bytes(data)))
 
         async def request(opcode, value, check_standard=True):
@@ -121,6 +145,8 @@ async def execute(address, slot, on, expected_serial=None, adapter=None):
             if active == on:
                 return
         raise RuntimeError(f"Command acknowledged but slot state is {status[6]}; check charger")
+    finally:
+        await client.disconnect()
 
 
 async def run_with_signals(coro):
