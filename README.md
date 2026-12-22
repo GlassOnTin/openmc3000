@@ -53,10 +53,18 @@ each front-end is a thin consumer:
   serial 100083  firmware 1.25  hardware 2.2
 
   $ npm run cli status
-  slot 1: charge    LiIon    3.735V  1005mA 13mAh
+  slot 1: charge    LiIon      3.735V  1005mA    13mAh  29.0C  22mO
   slot 2: standby   LiIon    (empty)
 
+  $ npm run cli programs
+  slot 1: LiIon    charge            cap 2500mAh chg 1000mA dis 1500mA cut 3.000V end 4.200V endI 200mA cutTime 360min
+
   $ npm run cli start      # …and: watch, stop
+
+  $ npm run cli set 1 --cap 2500 --mode discharge   # rest of the program filled from test-pinned defaults
+  slot 1: LiIon    discharge        cap 2500mAh chg 1250mA dis 1250mA cut 2.750V end 4.200V endI 250mA cutTime 180min
+
+  $ npm run cli watch 2 --csv   # log a session: time-stamped wide CSV, 2 s interval
   ```
 
 ## Running it

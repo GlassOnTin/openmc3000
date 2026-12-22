@@ -109,7 +109,12 @@ charger showed a per-slot start action and a start-all action emit the *identica
 `0F 03 05 00 05`; (3) PC Link V1.06 offers only a global Start button — its per-slot
 "checkboxes" are chart-curve display toggles, not slot control. To run a subset of slots,
 program the unwanted slots off (or leave them empty) and issue the global START; the
-charger runs whatever occupied slots are programmed to run.
+charger runs whatever occupied slots are programmed to run. Total output is capped in
+**discharge**: 2026-10-11, two slots programmed to a 1600 mA discharge each ran at
+1000 mA each (~2 A device total). Charge is not: 2026-10-12, two slots programmed to
+a 1600 mA charge each ran at the full 1600 mA (1598–1600 observed, 3.2 A device total)
+for the whole CC phase. Either way, verify with LIVE current readings rather than
+trusting the programmed value when more than one slot runs.
 
 ### LIVE reply (`0x55`)
 
@@ -126,7 +131,7 @@ Offsets cross-checked against `MC3000.convertDataBytes()` and `MC3000.java:1608,
 | `10..11` | current, mA | **[verified]** |
 | `12..13` | capacity, mAh | **[verified]** |
 | `14..15` | temperature, 0.1 °C | **[verified]** as temperature: while one slot charged at 2 A it read `290` (29.0 °C) vs empty slots `277`–`284` (27.7–28.4 °C) — the active slot runs warmer, and values are only physically sensible as 0.1 °C (as °F or whole-°C they're absurd). Absolute scale not checked against a reference thermometer, and may follow the device's °C/°F unit setting. |
-| `16..17` | internal resistance, mΩ | **[verified]** — `0` at idle, stable `22` mΩ while charging a 21700 (physically sensible for that cell). Device-measured. |
+| `16..17` | internal resistance, mΩ | **[verified]** — `0` at idle, stable `22` mΩ while charging a 21700 (physically sensible for that cell). Device-measured. `65535` (`0xFFFF`) observed 2026-10-11 on a freshly powered charger with slot programs unset, before any run — a *no measurement* sentinel, so both `0` idle and `65535` pre-first-run mean "no IR available". |
 | `18..19` | — | reads `300`/`335`; **[unverified]** |
 | `20..21` | energy, mWh | firmware ≥ 1.05; **[verified]** — `7516` mWh at 1811 mAh delivered (≈ ∫V·I at ~4.1 V avg). Increments over the session. |
 | `22..23` | **power, mW (while running)** | firmware ≥ 1.05. **[verified under load]** — `3015` mW at 3.646 V × 826 mA (= 3.01 W), exact U·I match. **But in standby it reads non-zero/stale (e.g. `3237` at 0 mA) — meaning there is unknown.** Trust only when status is charge/discharge. |

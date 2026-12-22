@@ -28,6 +28,10 @@ export function statusName(raw: number): string {
 }
 export const isErrorStatus = (raw: number): boolean => raw >= 0x80;
 
+/** Operation-mode byte. Mapping `0=Charge 1=Refresh 2=Storage/Break-in 3=Discharge 4=Cycle`
+ *  from PROTOCOL.md (LIVE mode field) — read off the front panel, not verified on hardware. */
+export const MODES = ["charge", "refresh", "storage/break-in", "discharge", "cycle"] as const;
+
 export const readLive = (slot: number) => buildFrame(Cmd.LIVE, [0x00, slot]);
 export const readSlotProgram = (slot: number) => buildFrame(Cmd.SLOT_PROGRAM, [0x00, slot]);
 export const readSystem = () => buildFrame(Cmd.SYSTEM, [0x00, 0x00]);
@@ -56,7 +60,8 @@ export interface Live {
   powerMw: number;
   /** Raw temperature word. ≈0.1 °C (304 → 30.4 °C), scale not independently confirmed. */
   temperatureRaw: number;
-  /** Bytes 16-17, internal resistance in mΩ. Device-measured; 0 at idle, sensible under load. */
+  /** Bytes 16-17, internal resistance in mΩ. Device-measured; sensible under load. `0` at
+   *  idle and `65535` before any first measurement — both mean "no IR available". */
   resistanceMOhm: number;
   /** Bytes 20-21, accumulated energy in mWh (firmware ≥ 1.05). */
   energyMwh: number;
