@@ -1,5 +1,5 @@
 name: openMC3000 MQTT bridge
-version: "0.2.0"
+version: "0.2.1"
 slug: openmc3000
 description: USB HID bridge for the SkyRC MC3000 with MQTT discovery and optional control
 url: https://github.com/GlassOnTin/openmc3000

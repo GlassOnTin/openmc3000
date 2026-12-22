@@ -49,17 +49,26 @@ class FakeClient:
     version_reply = CAPTURED_VER
     connected_count = 0
     disconnected_count = 0
+    connect_failures = []
     sleep_event = None
 
     def __init__(self, device, timeout):
         self.device = device
 
-    async def __aenter__(self):
+    async def connect(self):
+        if type(self).connect_failures:
+            raise type(self).connect_failures.pop(0)
         type(self).connected_count += 1
+
+    async def disconnect(self):
+        type(self).disconnected_count += 1
+
+    async def __aenter__(self):
+        await self.connect()
         return self
 
     async def __aexit__(self, *args):
-        type(self).disconnected_count += 1
+        await self.disconnect()
         return None
 
     async def start_notify(self, characteristic, callback):
@@ -92,6 +101,7 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         FakeClient.version_reply = CAPTURED_VER
         FakeClient.connected_count = 0
         FakeClient.disconnected_count = 0
+        FakeClient.connect_failures = []
         FakeScanner.devices = {"94:A9:A8:37:CB:EB": ("fake-dev", FakeAdv(CAPTURED_MFR))}
         fake_bleak = types.SimpleNamespace(BleakClient=FakeClient, BleakScanner=FakeScanner)
         self.bleak = patch.dict(sys.modules, {"bleak": fake_bleak})
@@ -158,7 +168,9 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         orig_sleep = asyncio.sleep
         entered = asyncio.Event()
 
-        async def slow_sleep(_):
+        async def slow_sleep(delay):
+            if delay < 1:
+                return
             entered.set()
             await orig_sleep(30)
 
@@ -170,6 +182,18 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                 await task
         self.assertEqual(FakeClient.connected_count, 1)
         self.assertEqual(FakeClient.disconnected_count, 1)
+
+    async def test_connect_retries_transient_failure(self):
+        FakeClient.connect_failures = [TimeoutError("boom")]
+        await ble.execute("94:A9:A8:37:CB:EB", 1, True, expected_serial="100083")
+        self.assertEqual(FakeClient.connected_count, 1)
+        self.assertEqual(FakeClient.disconnected_count, 1)
+
+    async def test_connect_does_not_retry_cancellation(self):
+        FakeClient.connect_failures = [asyncio.CancelledError()]
+        with self.assertRaises(asyncio.CancelledError):
+            await ble.execute("94:A9:A8:37:CB:EB", 1, True, expected_serial="100083")
+        self.assertEqual(FakeClient.connected_count, 0)
 
 
 if __name__ == "__main__":

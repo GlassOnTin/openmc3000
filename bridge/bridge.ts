@@ -181,7 +181,7 @@ async function main() {
               const args = [bleScript, bleAddress, String(slot), value, "--expected-serial", sys.serial];
               if (bleAdapter) args.push("--adapter", bleAdapter);
               const child = execFile(process.env.BLE_PYTHON || "python3", args,
-                { timeout: 45000 }, (error, _stdout, stderr) => {
+                { timeout: 60000 }, (error, _stdout, stderr) => {
                   if (bleStartProcess === child) bleStartProcess = undefined;
                   if (bleProcess === child) bleProcess = undefined;
                   bleActive = false;
